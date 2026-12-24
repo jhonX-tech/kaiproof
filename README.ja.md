@@ -8,9 +8,9 @@
 
 [**Windows x64 版をダウンロード**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip.sha256) · [Release v0.2.0](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.0)
 
-[![40 秒のデモを見る](docs/media/audit-ja.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-ja.mp4)
+[![40 秒のデモをダウンロード（MP4）](docs/media/audit-ja.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-ja.mp4)
 
-[**▶ 40 秒のデモを見る**](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-ja.mp4) · スペイン語音声・日本語字幕 · [SRT](docs/subtitles/KaiProof-ja.srt)
+[**↓ 40 秒のデモをダウンロード（MP4）**](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-ja.mp4) · スペイン語音声・日本語字幕 · [SRT](docs/subtitles/KaiProof-ja.srt)
 
 ## 元の画像を残したまま価格を変更する
 

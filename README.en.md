@@ -8,9 +8,9 @@
 
 [**Download for Windows x64**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip.sha256) · [Release v0.2.0](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.0)
 
-[![Watch the 40-second demo](docs/media/audit-en.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-en.mp4)
+[![Download the 40-second demo (MP4)](docs/media/audit-en.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-en.mp4)
 
-[**▶ Watch the 40-second demo**](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-en.mp4) · Spanish audio with English subtitles · [SRT](docs/subtitles/KaiProof-en.srt)
+[**↓ Download the 40-second demo (MP4)**](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-en.mp4) · Spanish audio with English subtitles · [SRT](docs/subtitles/KaiProof-en.srt)
 
 ## Change a price while keeping the original intact
 

@@ -8,9 +8,9 @@
 
 [**Descargar para Windows x64**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip.sha256) · [Release v0.2.0](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.0)
 
-[![Ver demo de 40 s](docs/media/audit-es.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s.mp4)
+[![Descargar demo de 40 s (MP4)](docs/media/audit-es.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s.mp4)
 
-[**▶ Ver demo de 40 s**](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s.mp4) · Voz en español · [SRT](docs/subtitles/KaiProof-es.srt)
+[**↓ Descargar demo de 40 s (MP4)**](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s.mp4) · Voz en español · [SRT](docs/subtitles/KaiProof-es.srt)
 
 ## Cómo cambiar un precio sin tocar el original
 
