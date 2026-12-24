@@ -1,0 +1,35 @@
+# Entornos virtuales y caché de Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Artefactos de compilación y binarios (subir a GitHub Releases, no al repo)
+build/
+dist/
+release/
+*.zip
+*.7z
+*.exe
+*.dll
+*.pyd
+*.so
+*.dylib
+
+# Proyectos y exportaciones locales del usuario
+*.kaiproof
+*_mapa.png
+*.log
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

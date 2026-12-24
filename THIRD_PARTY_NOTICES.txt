@@ -1,0 +1,17 @@
+KaiProof v0.2 — Avisos de software de terceros (THIRD-PARTY NOTICES)
+====================================================================
+
+KaiProof se distribuye bajo la licencia Apache-2.0 (véase LICENSE).
+El paquete binario compilado (dist/KaiProof) incluye los siguientes
+componentes de terceros:
+
+1. Python 3.12.10 — Python Software Foundation License v2 (PSF-2.0)
+2. PySide6 / shiboken6 6.12.1 — LGPL-3.0 / GPL-2.0 / GPL-3.0 (enlace dinámico onedir)
+3. NumPy 2.5.5 — BSD-3-Clause
+4. Pillow 13.0.0 — MIT-CMU
+5. OpenCV (opencv-python-headless 4.14.0.94) — Apache-2.0
+6. psutil 7.2.2 — BSD-3-Clause
+7. RapidOCR (rapidocr-onnxruntime 1.4.4) / ONNX Runtime 1.32.0 — Apache-2.0 / MIT
+8. Requests 2.34.2 — Apache-2.0
+9. PyMuPDF (fitz) 2.3 — AGPL-3.0 (nota: revisar compatibilidad de licencia antes de redistribución comercial)
+10. psd-tools 1.28.0 — MIT

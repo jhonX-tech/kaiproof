@@ -1,0 +1,88 @@
+1
+00:00:00,140 --> 00:00:01,620
+This is KaiProof.
+
+2
+00:00:01,620 --> 00:00:03,340
+A visual editor and proofing tool
+
+3
+00:00:03,340 --> 00:00:05,160
+for your designs, by jhonX-tech.
+
+4
+00:00:05,160 --> 00:00:07,650
+Open PNG, JPG, PDF, PSD
+
+5
+00:00:07,650 --> 00:00:09,530
+or Illustrator files
+
+6
+00:00:09,530 --> 00:00:11,290
+on a clean canvas.
+
+7
+00:00:11,290 --> 00:00:13,670
+Draw a box around the price you want to change.
+
+8
+00:00:13,670 --> 00:00:15,030
+Click Scan box
+
+9
+00:00:15,030 --> 00:00:16,490
+to read it instantly.
+
+10
+00:00:16,490 --> 00:00:18,030
+Edit the text in real time.
+
+11
+00:00:18,030 --> 00:00:19,490
+KaiProof matches the original color,
+
+12
+00:00:19,490 --> 00:00:21,540
+font and stroke weight.
+
+13
+00:00:21,540 --> 00:00:23,990
+Then check your copy pixel by pixel
+
+14
+00:00:23,990 --> 00:00:26,290
+with side-by-side and overlay views,
+
+15
+00:00:26,290 --> 00:00:28,380
+a difference map or blink mode.
+
+16
+00:00:28,380 --> 00:00:29,630
+The original stays untouched.
+
+17
+00:00:29,630 --> 00:00:31,590
+Switch between light and dark themes.
+
+18
+00:00:31,590 --> 00:00:33,020
+Use the app in Spanish,
+
+19
+00:00:33,020 --> 00:00:34,690
+English or Japanese.
+
+20
+00:00:34,690 --> 00:00:36,710
+KaiProof version 0.2.
+
+21
+00:00:36,710 --> 00:00:37,890
+Made by jhonX-tech.
+
+22
+00:00:37,890 --> 00:00:39,760
+Free and open source.
+
