@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 import io
+import math
 import os
 import struct
 import tempfile
 from pathlib import Path
-from typing import Sequence
+from typing import Optional, Sequence
 
 import numpy as np
 from PIL import Image, ImageOps
 
-from core.models import MAX_MEGAPIXELS, PngMetadata
+from core.models import APP_VERSION, MAX_MEGAPIXELS, PngMetadata
 from core.png_inspect import (
     PngValidationError,
     check_available_memory,
     compute_sha256,
+    inject_png_metadata_chunks,
     inspect_png,
     load_png_rgba,
 )
@@ -80,7 +82,7 @@ def write_psd_rgba_bytes(rgba: np.ndarray) -> bytes:
     return header + color_mode_data + image_resources + layer_and_mask + compression + r_ch + g_ch + b_ch + a_ch
 
 
-def _render_pdf_like(path: Path, dpi: int, is_ai: bool) -> tuple[np.ndarray, PngMetadata]:
+def _render_pdf_like(path: Path, dpi: int, is_ai: bool, check_ram: bool = True) -> tuple[np.ndarray, PngMetadata]:
     import pymupdf
 
     raw = path.read_bytes()
@@ -96,20 +98,27 @@ def _render_pdf_like(path: Path, dpi: int, is_ai: bool) -> tuple[np.ndarray, Png
         raise FormatIOError(f"No se pudo abrir el documento {'AI' if is_ai else 'PDF'}: {exc}") from exc
 
     try:
+        if doc.needs_pass:
+            raise FormatIOError("El documento está protegido con contraseña.")
         if len(doc) == 0:
             raise FormatIOError("El documento no contiene páginas.")
         page = doc[0]
         rect = page.rect
         zoom = max(0.5, dpi / 72.0)
-        est_w = max(1, int(rect.width * zoom))
-        est_h = max(1, int(rect.height * zoom))
+        est_w = max(1, math.ceil(rect.width * zoom))
+        est_h = max(1, math.ceil(rect.height * zoom))
         if est_w * est_h > MAX_MEGAPIXELS:
             scale_down = (MAX_MEGAPIXELS / float(est_w * est_h)) ** 0.5
             zoom *= scale_down
-            dpi = max(18, int(round(zoom * 72.0)))
+            dpi = max(1, int(round(zoom * 72.0)))
+            est_w = max(1, math.ceil(rect.width * zoom))
+            est_h = max(1, math.ceil(rect.height * zoom))
+
+        if check_ram:
+            check_available_memory(est_w * est_h)
 
         mat = pymupdf.Matrix(zoom, zoom)
-        pix = page.get_pixmap(matrix=mat, alpha=True, colorspace=pymupdf.csRGB)
+        pix = page.get_pixmap(matrix=mat, alpha=False, colorspace=pymupdf.csRGB)
         arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape((pix.height, pix.width, pix.n)).copy()
         if pix.n == 3:
             alpha = np.full((pix.height, pix.width, 1), 255, dtype=np.uint8)
@@ -163,6 +172,8 @@ def load_image_any_format(
                     check_available_memory(w * h)
                 exif = img.getexif()
                 orientation = int(exif.get(274, 1)) if exif else 1
+                raw_icc = img.info.get("icc_profile")
+                iccp_profile = bytes(raw_icc) if isinstance(raw_icc, (bytes, bytearray)) and raw_icc else None
                 conversions = ["JPEG convertido a RGBA (formato con pérdida)"]
                 if orientation != 1:
                     img = ImageOps.exif_transpose(img)
@@ -181,15 +192,17 @@ def load_image_any_format(
             sha256=compute_sha256(p),
             file_size=p.stat().st_size,
             conversions=conversions,
+            iccp_name="embedded_icc" if iccp_profile is not None else None,
+            iccp_profile=iccp_profile,
             exif_orientation=1,
         )
         return arr, meta
 
     if ext == ".pdf":
-        return _render_pdf_like(p, dpi=dpi, is_ai=False)
+        return _render_pdf_like(p, dpi=dpi, is_ai=False, check_ram=check_ram)
 
     if ext == ".ai":
-        return _render_pdf_like(p, dpi=dpi, is_ai=True)
+        return _render_pdf_like(p, dpi=dpi, is_ai=True, check_ram=check_ram)
 
     if ext == ".psd":
         from psd_tools import PSDImage
@@ -202,9 +215,21 @@ def load_image_any_format(
             raise PngValidationError(f"El PSD excede 80 MP ({psd.width * psd.height:,} px).")
         if check_ram:
             check_available_memory(psd.width * psd.height)
-        comp = psd.composite()
+        try:
+            comp = psd.composite()
+        except Exception as exc:
+            raise FormatIOError(f"PSD corrupto o no soportado: {exc}") from exc
         if comp is None:
             raise FormatIOError("El archivo PSD no contiene una imagen compuesta válida.")
+        raw_icc = comp.info.get("icc_profile")
+        if not raw_icc:
+            try:
+                res = psd.image_resources.get_data(1039)  # Resource.ICC_PROFILE
+                if isinstance(res, (bytes, bytearray)) and res:
+                    raw_icc = bytes(res)
+            except Exception:
+                raw_icc = None
+        iccp_profile = bytes(raw_icc) if isinstance(raw_icc, (bytes, bytearray)) and raw_icc else None
         arr = np.asarray(comp.convert("RGBA"), dtype=np.uint8).copy()
         meta = PngMetadata(
             width=arr.shape[1],
@@ -215,6 +240,8 @@ def load_image_any_format(
             sha256=compute_sha256(p),
             file_size=p.stat().st_size,
             conversions=[f"PSD compuesto ({len(list(psd))} capas) rasterizado a RGBA"],
+            iccp_name="embedded_icc" if iccp_profile is not None else None,
+            iccp_profile=iccp_profile,
         )
         return arr, meta
 
@@ -275,7 +302,7 @@ def save_image_any_format(
             doc.set_metadata(
                 {
                     "title": target.stem,
-                    "creator": "KaiProof v0.2 — jhonX-tech",
+                    "creator": f"KaiProof v{APP_VERSION} — jhonX-tech",
                     "subject": "Exportación compuesta rasterizada"
                     + (" (AI compatible con PDF)" if ext == ".ai" else ""),
                 }
@@ -293,3 +320,23 @@ def save_image_any_format(
         return target
 
     raise FormatIOError(f"Formato no manejado: '{ext}'")
+
+
+def save_png_preserving_metadata(
+    rgba: np.ndarray,
+    target_path: str | Path,
+    source_path: Optional[Path] = None,
+    source_meta: Optional[PngMetadata] = None,
+) -> Path:
+    """Guarda un PNG RGBA conservando los metadatos de color/orientación del archivo origen."""
+    target = Path(target_path)
+    buf = io.BytesIO()
+    save_kwargs: dict = {"format": "PNG"}
+    if source_meta is not None and source_meta.iccp_profile:
+        save_kwargs["icc_profile"] = source_meta.iccp_profile
+    Image.fromarray(rgba, mode="RGBA").save(buf, **save_kwargs)
+    png_bytes = buf.getvalue()
+    if source_path is not None and source_path.suffix.lower() == ".png" and source_path.is_file():
+        png_bytes = inject_png_metadata_chunks(png_bytes, source_path)
+    _atomic_write_bytes(target, png_bytes)
+    return target

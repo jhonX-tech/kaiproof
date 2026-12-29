@@ -67,6 +67,23 @@ class _OcrWorker(QObject):
             self.failed.emit(str(exc))
 
 
+class _FontTaskWorker(QObject):
+    finished = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, fn, *args, **kwargs) -> None:
+        super().__init__()
+        self._fn = fn
+        self._args = args
+        self._kwargs = kwargs
+
+    def run(self) -> None:
+        try:
+            self.finished.emit(self._fn(*self._args, **self._kwargs))
+        except Exception as exc:  # pragma: no cover
+            self.failed.emit(str(exc))
+
+
 class TextEditorDialog(QDialog):
     """Editor en vivo sobre un único lienzo (sin vista previa separada) con grosor automático."""
 
@@ -87,6 +104,8 @@ class TextEditorDialog(QDialog):
         self._bg_rgba: tuple[int, int, int, int] = (0, 0, 0, 255)
         self._bg_override: Optional[tuple[int, int, int, int]] = None
         self._current_box: Optional[tuple[int, int, int, int]] = None
+        self._dirty = False
+        self.edited_zones: list[ZoneRect] = []
         self._current_glyph_h: int = 0
         self._current_stroke_px: float = 0.0
         self._current_style_profile: Optional[FontStyleProfile] = None
@@ -98,6 +117,8 @@ class TextEditorDialog(QDialog):
         self._ocr_thread: Optional[QThread] = None
         self._ocr_worker: Optional[_OcrWorker] = None
         self._last_ocr_was_roi: bool = False
+        self._font_threads: list[tuple[QThread, _FontTaskWorker]] = []
+        self._closing: bool = False
 
         # Timer de debounce para edición fluida en vivo
         self._live_timer = QTimer(self)
@@ -141,7 +162,7 @@ class TextEditorDialog(QDialog):
         self.viewport.zone_drawn.connect(self._on_manual_box_drawn)
         left.addWidget(self.viewport, stretch=1)
 
-        self.lbl_editor_status = QLabel("Listo. Encierra unas letras y pulsa 'Escanear caja', o usa 'Escanear todo'.")
+        self.lbl_editor_status = QLabel(tr(self._lang, "ed_status_ready"))
         self.lbl_editor_status.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; padding: 2px;")
         left.addWidget(self.lbl_editor_status)
 
@@ -194,7 +215,7 @@ class TextEditorDialog(QDialog):
         self.spin_size = QSpinBox()
         self.spin_size.setRange(6, 400)
         self.spin_size.setValue(36)
-        self.spin_size.valueChanged.connect(self._schedule_live_render)
+        self.spin_size.valueChanged.connect(self._on_manual_size_changed)
         self.chk_autofit = QCheckBox(tr(self._lang, "ed_autofit"))
         self.chk_autofit.setChecked(True)
         self.chk_autofit.toggled.connect(self._schedule_live_render)
@@ -372,11 +393,11 @@ class TextEditorDialog(QDialog):
         self.btn_ocr.setEnabled(False)
         self.btn_ocr_roi.setEnabled(False)
         if roi is not None:
-            self.btn_ocr_roi.setText("Escaneando...")
-            self.lbl_editor_status.setText("Escaneando únicamente la caja seleccionada...")
+            self.btn_ocr_roi.setText(tr(self._lang, "ed_scanning"))
+            self.lbl_editor_status.setText(tr(self._lang, "ed_scanning"))
         else:
-            self.btn_ocr.setText("Escaneando...")
-            self.lbl_editor_status.setText("Escaneando toda la imagen en segundo plano...")
+            self.btn_ocr.setText(tr(self._lang, "ed_scanning"))
+            self.lbl_editor_status.setText(tr(self._lang, "ed_scanning"))
 
         thread = QThread(self)
         worker = _OcrWorker(self._orig_rgba, roi=roi)
@@ -393,10 +414,12 @@ class TextEditorDialog(QDialog):
         thread.start()
 
     def _on_ocr_finished(self, regions: list[DetectedTextRegion]) -> None:
+        if self._closing:
+            return
         self.btn_ocr.setEnabled(True)
-        self.btn_ocr.setText("Escanear todo")
+        self.btn_ocr.setText(tr(self._lang, "ed_scan_all"))
         self.btn_ocr_roi.setEnabled(self._current_box is not None)
-        self.btn_ocr_roi.setText("Escanear caja")
+        self.btn_ocr_roi.setText(tr(self._lang, "ed_scan_box"))
         self._detected = regions
         self.list_ocr.clear()
         for r in self._detected:
@@ -423,22 +446,24 @@ class TextEditorDialog(QDialog):
             )
             return
 
-        scope = "en la caja" if self._last_ocr_was_roi else "en la imagen"
+        scope = tr(self._lang, "ed_scope_box" if self._last_ocr_was_roi else "ed_scope_img")
         self.lbl_editor_status.setText(
-            f"OCR finalizado: {len(self._detected)} región(es) detectada(s) {scope}."
+            tr(self._lang, "ed_ocr_done", count=len(self._detected), scope=scope)
         )
         if not self._detected:
             QMessageBox.information(
-                self, "OCR", f"No se detectaron textos con suficiente confianza {scope}."
+                self, "OCR", tr(self._lang, "ed_ocr_done", count=0, scope=scope)
             )
 
     def _on_ocr_failed(self, msg: str) -> None:
+        if self._closing:
+            return
         self.btn_ocr.setEnabled(True)
-        self.btn_ocr.setText("Escanear todo")
+        self.btn_ocr.setText(tr(self._lang, "ed_scan_all"))
         self.btn_ocr_roi.setEnabled(self._current_box is not None)
-        self.btn_ocr_roi.setText("Escanear caja")
-        self.lbl_editor_status.setText("Error en OCR.")
-        QMessageBox.critical(self, "Error en OCR", msg)
+        self.btn_ocr_roi.setText(tr(self._lang, "ed_scan_box"))
+        self.lbl_editor_status.setText(tr(self._lang, "ed_ocr_failed"))
+        QMessageBox.critical(self, tr(self._lang, "ed_ocr_failed"), msg)
 
     def _on_ocr_selected(self, row: int) -> None:
         if row < 0 or row >= len(self._detected):
@@ -471,6 +496,13 @@ class TextEditorDialog(QDialog):
         glyph_h: int,
         stroke_px: float,
     ) -> None:
+        if self._dirty and self._current_box not in (None, box):
+            # Consolidar la caja anterior antes de pasar a la siguiente
+            self._live_timer.stop()
+            self._render_live()
+            self._orig_rgba = self._live_rgba.copy()
+            self.edited_zones.append(ZoneRect(*self._current_box, label=self.txt_new.text() or "Texto editado"))
+            self._dirty = False
         self._current_box = box
         self.btn_ocr_roi.setEnabled(True)
         self._fg_rgba = fg_rgba
@@ -498,6 +530,8 @@ class TextEditorDialog(QDialog):
         self._rebuild_erased_bg_cache()
         self._refresh_box_overlays()
 
+        prev_font = self.combo_font.currentData()
+        prev_font_path = prev_font.path if prev_font is not None else None
         matches = suggest_font_matches(
             self._orig_rgba, box, self._fonts, bg_rgba, text=text, limit=25
         )
@@ -505,7 +539,13 @@ class TextEditorDialog(QDialog):
         pct_map = {m.font_path: m.match_pct for m in matches}
         suggested = [by_path[m.font_path] for m in matches if m.font_path in by_path]
         rest = [f for f in self._fonts if f not in suggested]
-        self._populate_fonts_combo(suggested + rest, match_pcts=pct_map)
+        combined = suggested + rest
+        self._populate_fonts_combo(combined, match_pcts=pct_map)
+        if not matches and prev_font_path is not None:
+            keep_idx = next((i for i, f in enumerate(combined) if f.path == prev_font_path), 0)
+            self.combo_font.blockSignals(True)
+            self.combo_font.setCurrentIndex(keep_idx)
+            self.combo_font.blockSignals(False)
 
         self._render_live()
 
@@ -544,6 +584,16 @@ class TextEditorDialog(QDialog):
         self._rebuild_erased_bg_cache()
         self._schedule_live_render()
 
+    def _on_manual_size_changed(self) -> None:
+        if self._updating_controls:
+            return
+        # Si el usuario ajusta el tamaño manualmente, desactivar auto-tamaño para no rebotar
+        if self.chk_autofit.isChecked():
+            self.chk_autofit.blockSignals(True)
+            self.chk_autofit.setChecked(False)
+            self.chk_autofit.blockSignals(False)
+        self._schedule_live_render()
+
     def _on_manual_stroke_changed(self) -> None:
         if self._updating_controls:
             return
@@ -557,6 +607,7 @@ class TextEditorDialog(QDialog):
     def _schedule_live_render(self) -> None:
         if self._updating_controls or self._current_box is None:
             return
+        self._dirty = True
         self._live_timer.start()
 
     def _render_live(self) -> None:
@@ -637,10 +688,45 @@ class TextEditorDialog(QDialog):
             self._rebuild_erased_bg_cache()
             self._schedule_live_render()
 
+    def _set_web_buttons_enabled(self, enabled: bool) -> None:
+        self.btn_search_web.setEnabled(enabled)
+        self.btn_similar_web.setEnabled(enabled)
+        self.btn_install_web.setEnabled(enabled)
+
+    def _run_font_task(self, fn, on_ok, on_err, *args, **kwargs) -> None:
+        self._set_web_buttons_enabled(False)
+        thread = QThread(self)
+        worker = _FontTaskWorker(fn, *args, **kwargs)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+
+        def _handle_ok(result) -> None:
+            if not self._closing:
+                self._set_web_buttons_enabled(True)
+                on_ok(result)
+
+        def _handle_err(msg: str) -> None:
+            if not self._closing:
+                self._set_web_buttons_enabled(True)
+                on_err(msg)
+
+        def _cleanup() -> None:
+            self._font_threads = [p for p in self._font_threads if p[0] is not thread]
+            worker.deleteLater()
+            thread.deleteLater()
+
+        worker.finished.connect(_handle_ok, Qt.ConnectionType.QueuedConnection)
+        worker.failed.connect(_handle_err, Qt.ConnectionType.QueuedConnection)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(_cleanup, Qt.ConnectionType.QueuedConnection)
+        self._font_threads.append((thread, worker))
+        thread.start()
+
     def _on_search_web_fonts(self) -> None:
         q = self.txt_font_query.text().strip()
-        try:
-            matches = search_google_fonts(q, limit=25)
+
+        def _ok(matches) -> None:
             self.combo_web_fonts.clear()
             for m in matches:
                 self.combo_web_fonts.addItem(f"{m['family']} ({m['category']})", userData=m["family"])
@@ -648,13 +734,16 @@ class TextEditorDialog(QDialog):
             self.lbl_editor_status.setText(f"Google Fonts: {len(matches)} fuentes {label_q}.")
             if not matches:
                 QMessageBox.information(self, "Google Fonts", "No se encontraron fuentes con ese nombre.")
-        except Exception as exc:
-            QMessageBox.critical(self, "Error de red", f"No se pudo consultar Google Fonts:\n{exc}")
+
+        def _err(msg: str) -> None:
+            QMessageBox.critical(self, "Error de red", f"No se pudo consultar Google Fonts:\n{msg}")
+
+        self._run_font_task(search_google_fonts, _ok, _err, q, limit=25)
 
     def _on_search_similar_web_fonts(self) -> None:
         cat = self._current_style_profile.category if self._current_style_profile else None
-        try:
-            matches = search_google_fonts("", category=cat, limit=25)
+
+        def _ok(matches) -> None:
             self.combo_web_fonts.clear()
             for m in matches:
                 self.combo_web_fonts.addItem(f"{m['family']} ({m['category']})", userData=m["family"])
@@ -662,43 +751,60 @@ class TextEditorDialog(QDialog):
             self.lbl_editor_status.setText(
                 f"Google Fonts ({cat_lbl}): {len(matches)} sugerencias ordenadas por popularidad."
             )
-        except Exception as exc:
-            QMessageBox.critical(self, "Error de red", f"No se pudo consultar Google Fonts:\n{exc}")
+
+        def _err(msg: str) -> None:
+            QMessageBox.critical(self, "Error de red", f"No se pudo consultar Google Fonts:\n{msg}")
+
+        self._run_font_task(search_google_fonts, _ok, _err, "", category=cat, limit=25)
 
     def _on_install_web_font(self) -> None:
         family = self.combo_web_fonts.currentData()
         if not family:
             return
         weight = self.combo_weight.currentText()
-        try:
-            entry = install_google_font(family, weight=weight)
+
+        def _ok(entry: FontEntry) -> None:
+            self._dirty = self._current_box is not None
             self._fonts = [entry] + [f for f in self._fonts if f.path != entry.path]
             self._populate_fonts_combo(self._fonts)
             self.combo_font.setCurrentIndex(0)
             self._render_live()
             self.lbl_editor_status.setText(f"Fuente instalada y aplicada en vivo: {entry.display_name}")
             QMessageBox.information(self, "Fuente instalada", f"Instalada y lista: {entry.display_name}")
-        except Exception as exc:
-            QMessageBox.critical(self, "Error al instalar fuente", str(exc))
+
+        def _err(msg: str) -> None:
+            QMessageBox.critical(self, "Error al instalar fuente", msg)
+
+        self._run_font_task(install_google_font, _ok, _err, family, weight=weight)
 
     def _on_apply(self) -> None:
         if self._current_box is None:
             QMessageBox.warning(self, "Sin selección", "Selecciona una caja de texto o dibuja una primero.")
             return
         self._live_timer.stop()
-        self._render_live()
-        self.result_rgba = self._live_rgba.copy()
-        x0, y0, x1, y1 = self._current_box
-        self.edited_zone = ZoneRect(x0, y0, x1, y1, label=self.txt_new.text() or "Texto editado")
+        if self._dirty or not self.edited_zones:
+            self._render_live()
+            self.result_rgba = self._live_rgba.copy()
+            self.edited_zones.append(ZoneRect(*self._current_box, label=self.txt_new.text() or "Texto editado"))
+        else:
+            self.result_rgba = self._orig_rgba.copy()
+        self.edited_zone = self.edited_zones[-1]
         self.accept()
 
     def closeEvent(self, event) -> None:
+        self._closing = True
         self._live_timer.stop()
         if self._ocr_is_running():
             try:
                 assert self._ocr_thread is not None
                 self._ocr_thread.quit()
                 self._ocr_thread.wait(2000)
+            except RuntimeError:
+                pass
+        for thread, _worker in list(self._font_threads):
+            try:
+                thread.quit()
+                thread.wait(1500)
             except RuntimeError:
                 pass
         super().closeEvent(event)

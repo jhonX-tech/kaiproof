@@ -1,12 +1,12 @@
 <p align="center"><img src="assets/kaiproof_logo.png" alt="KaiProof" width="112"></p>
 
-<h1 align="center">KaiProof v0.2.0</h1>
+<h1 align="center">KaiProof v0.2.1</h1>
 
 [Español](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
 **Edita texto en una imagen y comprueba qué píxeles cambiaron.**
 
-[**Descargar para Windows x64**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip.sha256) · [Release v0.2.0](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.0)
+[**Descargar para Windows x64**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.1/KaiProof-v0.2.1-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.1/KaiProof-v0.2.1-windows-x64.zip.sha256) · [Release v0.2.1](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.1)
 
 [![Descargar demo de 40 s (MP4)](docs/media/audit-es.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s.mp4)
 
@@ -40,7 +40,7 @@ Admite PNG, JPEG, PDF, PSD y AI con compatibilidad PDF. Las exportaciones PDF, P
 
 La auditoría y el OCR funcionan sin conexión. La búsqueda y la instalación opcionales de Google Fonts requieren internet. Guarda la revisión como proyecto `.kaiproof` o exporta un informe HTML con el mapa de diferencias.
 
-En la versión 0.2.0 algunos mensajes de estado y botones de OCR siguen en español en los otros idiomas. La prueba de 80 MP alcanzó 4,49 GiB de memoria, por encima del objetivo de 4 GB.
+En la versión 0.2.1 se corrigieron las etiquetas de los botones de OCR en EN/JA y se redujeron los picos de memoria procesando por bandas; algunos mensajes internos siguen en español. Consulta [CHANGELOG.md](CHANGELOG.md) para ver los cambios.
 
 ## Ejecutar desde el código fuente
 

@@ -1,12 +1,12 @@
 <p align="center"><img src="assets/kaiproof_logo.png" alt="KaiProof" width="112"></p>
 
-<h1 align="center">KaiProof v0.2.0</h1>
+<h1 align="center">KaiProof v0.2.1</h1>
 
 [Español](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
 **Edit text in an image and see exactly which pixels changed.**
 
-[**Download for Windows x64**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip.sha256) · [Release v0.2.0](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.0)
+[**Download for Windows x64**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.1/KaiProof-v0.2.1-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.1/KaiProof-v0.2.1-windows-x64.zip.sha256) · [Release v0.2.1](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.1)
 
 [![Download the 40-second demo (MP4)](docs/media/audit-en.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-en.mp4)
 
@@ -40,7 +40,7 @@ Open PNG, JPEG, PDF, PSD and PDF-compatible AI files. PDF, PSD and AI exports ar
 
 Visual comparison and OCR run offline. Optional Google Fonts searches and installations require internet access. Save a `.kaiproof` project or export an HTML report with the difference map.
 
-In v0.2.0 some status messages and OCR buttons still appear in Spanish after scanning. The 80 MP test used 4.49 GiB of memory, above the 4 GB target.
+v0.2.1 fixes OCR button labels in EN/JA and lowers peak memory with strip-based processing; a few internal messages remain in Spanish. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ## Run from source
 

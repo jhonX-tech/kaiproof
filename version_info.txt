@@ -1,0 +1,31 @@
+# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(0, 2, 1, 0),
+    prodvers=(0, 2, 1, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+          StringStruct('CompanyName', 'jhonX-tech'),
+          StringStruct('FileDescription', 'KaiProof - Auditor visual local y editor asistido'),
+          StringStruct('FileVersion', '0.2.1.0'),
+          StringStruct('InternalName', 'KaiProof'),
+          StringStruct('LegalCopyright', 'jhonX-tech - Apache-2.0'),
+          StringStruct('OriginalFilename', 'KaiProof.exe'),
+          StringStruct('ProductName', 'KaiProof'),
+          StringStruct('ProductVersion', '0.2.1'),
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)

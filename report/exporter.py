@@ -13,6 +13,7 @@ import numpy as np
 
 from core.diff_render import render_annotated_diff_png
 from core.models import (
+    APP_VERSION,
     REPORT_DISCLAIMER,
     DiffResult,
     MetadataComparison,
@@ -115,7 +116,7 @@ def export_report(
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>KaiProof v0.1 — Informe de auditoría visual</title>
+<title>KaiProof v{APP_VERSION} — Informe de auditoría visual</title>
 <style>
   body {{ font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 24px; color: #0f172a; background: #f8fafc; }}
   h1, h2 {{ color: #1e293b; }}
@@ -129,7 +130,7 @@ def export_report(
 </style>
 </head>
 <body>
-  <h1>KaiProof v0.1 — Informe de auditoría visual</h1>
+  <h1>KaiProof v{APP_VERSION} — Informe de auditoría visual</h1>
   <p>Generado: {html.escape(now_str)}</p>
 
   <div class="disclaimer">{html.escape(REPORT_DISCLAIMER)}</div>
@@ -183,12 +184,13 @@ def export_report(
   <img class="map" src="data:image/png;base64,{b64_png}" alt="Mapa de diferencias KaiProof">
 
   <h2>Regiones de diferencias ({len(diff_result.regions)})</h2>
+  {f"<p>Se muestran 500 de {len(diff_result.regions)} regiones.</p>" if len(diff_result.regions) > 500 else ""}
   <table>
     <tr><th>Región</th><th>Categoría</th><th>Caja</th><th>Píxeles</th><th>Revisión</th></tr>
     {region_rows}
   </table>
   <footer style="margin-top:24px;padding-top:12px;border-top:1px solid #cbd5e1;color:#64748b;font-size:0.85em;text-align:center;">
-    Generado con <strong>KaiProof v0.2</strong> · Desarrollado por <strong>jhonX-tech</strong> · Licencia Apache-2.0
+    Generado con <strong>KaiProof v{APP_VERSION}</strong> · Desarrollado por <strong>jhonX-tech</strong> · Licencia Apache-2.0
   </footer>
 </body>
 </html>

@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+import cv2
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from core.diff_render import render_category_map_rgba
 from core.models import (
+    APP_VERSION,
     AuditStatus,
     DiffResult,
     MetadataComparison,
@@ -56,6 +58,7 @@ from io_formats.converter import (
     FormatIOError,
     load_image_any_format,
     save_image_any_format,
+    save_png_preserving_metadata,
 )
 from project.archive import KaiproofArchiveError, load_kaiproof, save_kaiproof
 from report.exporter import export_report
@@ -116,7 +119,7 @@ class MainWindow(QMainWindow):
         saved_lang = str(self._settings.value("lang", "es"))
         self._lang: str = saved_lang if saved_lang in ("es", "en", "ja") else "es"
 
-        self.setWindowTitle("KaiProof v0.2 — jhonX-tech")
+        self.setWindowTitle(f"KaiProof v{APP_VERSION} — jhonX-tech")
         self.resize(1280, 800)
         self.setStyleSheet(get_stylesheet(self._theme_mode))
         self.setAcceptDrops(True)
@@ -141,6 +144,7 @@ class MainWindow(QMainWindow):
         self._previous_zone_mask: Optional[np.ndarray] = None
         self._diff_result: Optional[DiffResult] = None
         self._pending_region_states: dict[int, ReviewState] = {}
+        self._prev_region_box_states: dict[tuple[PixelCategory, int, int, int, int], ReviewState] = {}
 
         self._active_threads: list = []
         self._worker_thread = None
@@ -333,7 +337,7 @@ class MainWindow(QMainWindow):
         )
         hero_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        hero_title = QLabel("KaiProof v0.2")
+        hero_title = QLabel(f"KaiProof v{APP_VERSION}")
         self._hero_title = hero_title
         hero_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hero_title.setStyleSheet("font-size: 26px; font-weight: 800; color: #fafafa;")
@@ -346,12 +350,14 @@ class MainWindow(QMainWindow):
         fmts_row = QHBoxLayout()
         fmts_row.setSpacing(6)
         fmts_row.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._fmt_pills: list[QLabel] = []
         for fmt in ("PNG", "JPG", "PDF", "PSD", "AI"):
             pill = QLabel(fmt)
             pill.setStyleSheet(
                 f"background: {BG_INNER}; color: {ORANGE_TEXT}; border: 1px solid #3a3a45;"
                 " border-radius: 5px; padding: 3px 9px; font-size: 11px; font-weight: 700;"
             )
+            self._fmt_pills.append(pill)
             fmts_row.addWidget(pill)
 
         self._btn_hero_open = QPushButton("Abrir archivo")
@@ -553,7 +559,7 @@ class MainWindow(QMainWindow):
         self._footer = footer
         f_lay = QHBoxLayout(footer)
         f_lay.setContentsMargins(14, 4, 14, 4)
-        self.lbl_signature = QLabel("KaiProof v0.2  ·  Hecho por jhonX-tech  ·  Apache-2.0")
+        self.lbl_signature = QLabel(tr(self._lang, "footer_sig"))
         self.lbl_signature.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 600;")
         self.btn_about_footer = QPushButton("Acerca de")
         self.btn_about_footer.setStyleSheet("padding: 2px 8px; font-size: 11px;")
@@ -678,6 +684,35 @@ class MainWindow(QMainWindow):
         self._hero_title.setStyleSheet(f"font-size: 26px; font-weight: 800; color: {txt_pri};")
         self._sub_bar.setStyleSheet(f"background: {rail_bg}; border-bottom: 1px solid {border_sub};")
         self._footer.setStyleSheet(f"background: {rail_bg}; border-top: 1px solid {border_sub};")
+        pill_bg = "#fff7ed" if is_light else BG_INNER
+        pill_fg = "#c2410c" if is_light else ORANGE_TEXT
+        pill_bd = "#fdba74" if is_light else "#3a3a45"
+        for pill in getattr(self, "_fmt_pills", []):
+            pill.setStyleSheet(
+                f"background: {pill_bg}; color: {pill_fg}; border: 1px solid {pill_bd};"
+                " border-radius: 5px; padding: 3px 9px; font-size: 11px; font-weight: 700;"
+            )
+        warn_color = "#a16207" if is_light else YELLOW_TOL
+        self.lbl_warnings.setStyleSheet(f"color: {warn_color}; font-size: 11px;")
+        if self._diff_result is not None:
+            self.lbl_status.setStyleSheet(
+                f"color: {self._status_color(self._diff_result.status)}; font-weight: 800; font-size: 12px;"
+            )
+        elif self._orig_rgba is not None:
+            st_fg = "#c2410c" if is_light else ORANGE_TEXT
+            self.lbl_status.setStyleSheet(f"color: {st_fg}; font-weight: 700; font-size: 12px;")
+
+    def _status_color(self, status: AuditStatus) -> str:
+        if self._theme_mode == "light":
+            return {
+                AuditStatus.NO_CONCLUYENTE: "#a16207",
+                AuditStatus.DIFERENCIAS_FUERA_DE_ZONA: "#b91c1c",
+                AuditStatus.CAMBIOS_TENUES_FUERA_DE_ZONA: "#a16207",
+                AuditStatus.SOLO_DIFERENCIAS_DENTRO_DE_ZONA: "#15803d",
+                AuditStatus.DIFERENCIAS_BAJO_TOLERANCIA: "#a16207",
+                AuditStatus.SIN_DIFERENCIAS: "#0369a1",
+            }.get(status, "#c2410c")
+        return _STATUS_COLOR.get(status, ORANGE_TEXT)
 
     def _on_show_about(self) -> None:
         notices = resolve_asset_path("THIRD_PARTY_NOTICES.txt")
@@ -722,16 +757,18 @@ class MainWindow(QMainWindow):
             return
         self._load_original_file(Path(file_path))
 
-    def _load_original_file(self, path: Path) -> None:
+    def _load_original_file(self, path: Path) -> bool:
         try:
             arr, meta = load_image_any_format(path, check_ram=True)
         except (PngValidationError, InsufficientMemoryError, FormatIOError) as exc:
             QMessageBox.critical(self, "Error al abrir archivo", str(exc))
-            return
+            return False
 
         self._blink_timer.stop()
         if self._worker is not None:
             self._worker.cancel()
+            self._worker = None
+        self.btn_cancel.setVisible(False)
 
         self._orig_path = path
         self._orig_meta = meta
@@ -745,6 +782,7 @@ class MainWindow(QMainWindow):
         self._zones.clear()
         self._previous_zone_mask = None
         self._pending_region_states.clear()
+        self._prev_region_box_states.clear()
 
         self.view_orig.set_image(arr)
         self.view_orig.set_zones([])
@@ -772,30 +810,38 @@ class MainWindow(QMainWindow):
 
         self._refresh_zones_ui()
         self.list_regions.clear()
-        self.lbl_status.setText("Imagen cargada")
-        self.lbl_status.setStyleSheet(f"color: {ORANGE_TEXT}; font-weight: 700; font-size: 12px;")
+        self.lbl_status.setText(tr(self._lang, "status_loaded"))
+        st_fg = "#c2410c" if self._theme_mode == "light" else ORANGE_TEXT
+        self.lbl_status.setStyleSheet(f"color: {st_fg}; font-weight: 700; font-size: 12px;")
         self.lbl_file_info.setText(f"{path.name}  •  {meta.width}×{meta.height} px")
         self.lbl_counts.setText(f"Dimensiones: {meta.width}×{meta.height} px")
         self.lbl_warnings.setText(
             "Conversiones: " + (", ".join(meta.conversions) if meta.conversions else "Ninguna")
         )
+        return True
 
     def _on_open_text_editor(self) -> None:
         if self._orig_rgba is None or self._orig_path is None:
             return
-        dlg = TextEditorDialog(self._orig_rgba, lang=self._lang, parent=self)
+        dlg = TextEditorDialog(self._corr_rgba if self._corr_rgba is not None else self._orig_rgba, lang=self._lang, parent=self)
         dlg.setStyleSheet(get_stylesheet(self._theme_mode))
         if dlg.exec() and dlg.result_rgba is not None:
             tdir = tempfile.TemporaryDirectory(prefix="kaiproof_edit_")
             self._temp_dirs.append(tdir)
             edited_path = Path(tdir.name) / f"{self._orig_path.stem}_editado.png"
-            Image.fromarray(dlg.result_rgba, mode="RGBA").save(edited_path, format="PNG")
-            if dlg.edited_zone is not None and dlg.edited_zone not in self._zones:
+            save_png_preserving_metadata(
+                dlg.result_rgba,
+                edited_path,
+                source_path=self._orig_path,
+                source_meta=self._orig_meta,
+            )
+            new_zones = [z for z in dlg.edited_zones if z not in self._zones]
+            if new_zones:
                 if self._corr_rgba is not None and self._orig_meta is not None:
                     self._previous_zone_mask = build_zone_mask(
                         self._zones, self._orig_meta.width, self._orig_meta.height
                     )
-                self._zones.append(dlg.edited_zone)
+                self._zones.extend(new_zones)
                 self._refresh_zones_ui()
             self._load_corrected_file(edited_path)
 
@@ -871,13 +917,21 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Error al guardar", str(exc))
 
+    def _snapshot_review_states(self) -> None:
+        if self._diff_result is None:
+            return
+        for reg in self._diff_result.regions:
+            if reg.review_state != ReviewState.PENDIENTE:
+                self._prev_region_box_states[(reg.category, reg.x0, reg.y0, reg.x1, reg.y1)] = reg.review_state
+
     def _on_zone_drawn(self, rect: ZoneRect) -> None:
         if self._orig_meta is None:
             return
-        if self._corr_rgba is not None and self._previous_zone_mask is None:
+        if self._corr_rgba is not None:
             self._previous_zone_mask = build_zone_mask(
                 self._zones, self._orig_meta.width, self._orig_meta.height
             )
+            self._snapshot_review_states()
         self._zones.append(rect)
         self._refresh_zones_ui()
         if self._corr_rgba is not None:
@@ -887,10 +941,11 @@ class MainWindow(QMainWindow):
         row = self.list_zones.currentRow()
         if row < 0 or row >= len(self._zones):
             return
-        if self._orig_meta is not None and self._corr_rgba is not None and self._previous_zone_mask is None:
+        if self._orig_meta is not None and self._corr_rgba is not None:
             self._previous_zone_mask = build_zone_mask(
                 self._zones, self._orig_meta.width, self._orig_meta.height
             )
+            self._snapshot_review_states()
         self._zones.pop(row)
         self._refresh_zones_ui()
         if self._corr_rgba is not None:
@@ -899,10 +954,11 @@ class MainWindow(QMainWindow):
     def _on_clear_zones(self) -> None:
         if not self._zones:
             return
-        if self._orig_meta is not None and self._corr_rgba is not None and self._previous_zone_mask is None:
+        if self._orig_meta is not None and self._corr_rgba is not None:
             self._previous_zone_mask = build_zone_mask(
                 self._zones, self._orig_meta.width, self._orig_meta.height
             )
+            self._snapshot_review_states()
         self._zones.clear()
         self._refresh_zones_ui()
         if self._corr_rgba is not None:
@@ -925,6 +981,7 @@ class MainWindow(QMainWindow):
 
     def _on_tolerance_changed(self) -> None:
         if self._corr_rgba is not None:
+            self._snapshot_review_states()
             self._run_comparison()
 
     def _run_comparison(self) -> None:
@@ -933,9 +990,10 @@ class MainWindow(QMainWindow):
         if self._worker is not None:
             self._worker.cancel()
 
+        self._discard_result()
         self._compare_gen += 1
         self.btn_cancel.setVisible(True)
-        self.lbl_status.setText("Calculando diferencias...")
+        self.lbl_status.setText(tr(self._lang, "status_calc"))
 
         thread, worker = start_compare_thread(
             orig_rgba=self._orig_rgba,
@@ -959,10 +1017,20 @@ class MainWindow(QMainWindow):
         thread.finished.connect(_cleanup, Qt.ConnectionType.QueuedConnection)
         thread.start()
 
+    def _discard_result(self) -> None:
+        self._diff_result = None
+        self._diff_rgba = None
+        self.view_map.set_image(None)
+        self.list_regions.clear()
+        self.act_save_proj.setEnabled(False)
+        self.act_export_report.setEnabled(False)
+
     def _on_cancel_compare(self) -> None:
         if self._worker is not None:
             self._worker.cancel()
+            self._worker = None
         self.btn_cancel.setVisible(False)
+        self.lbl_status.setText(tr(self._lang, "status_cancelled"))
 
     def _on_compare_failed(self, msg: str) -> None:
         if self.sender() is not None and self.sender() is not self._worker:
@@ -975,7 +1043,7 @@ class MainWindow(QMainWindow):
             return
         self.btn_cancel.setVisible(False)
         if result.cancelled:
-            self.lbl_status.setText("Cálculo cancelado")
+            self.lbl_status.setText(tr(self._lang, "status_cancelled"))
             return
 
         self._diff_result = result
@@ -984,14 +1052,19 @@ class MainWindow(QMainWindow):
                 if reg.region_id in self._pending_region_states:
                     reg.review_state = self._pending_region_states[reg.region_id]
             self._pending_region_states.clear()
+        elif self._prev_region_box_states:
+            for reg in self._diff_result.regions:
+                key = (reg.category, reg.x0, reg.y0, reg.x1, reg.y1)
+                if key in self._prev_region_box_states:
+                    reg.review_state = self._prev_region_box_states[key]
 
         self._diff_rgba = render_category_map_rgba(result.category_map, base_rgba=self._orig_rgba)
         self.view_map.set_image(self._diff_rgba)
         self.view_map.set_zones(self._zones)
         self._on_fit_all()
 
-        color = _STATUS_COLOR.get(result.status, ORANGE_TEXT)
-        self.lbl_status.setText(f"Estado: {result.status.value}")
+        color = self._status_color(result.status)
+        self.lbl_status.setText(tr(self._lang, "status_prefix", status=result.status.value))
         self.lbl_status.setStyleSheet(f"color: {color}; font-weight: 800; font-size: 12px;")
 
         self.lbl_counts.setText(
@@ -1037,7 +1110,13 @@ class MainWindow(QMainWindow):
         if row < 0 or row >= len(self._diff_result.regions):
             return
         new_state = ReviewState(self.combo_rev_state.currentText())
-        self._diff_result.regions[row].review_state = new_state
+        reg = self._diff_result.regions[row]
+        reg.review_state = new_state
+        key = (reg.category, reg.x0, reg.y0, reg.x1, reg.y1)
+        if new_state == ReviewState.PENDIENTE:
+            self._prev_region_box_states.pop(key, None)
+        else:
+            self._prev_region_box_states[key] = new_state
         self._refresh_regions_list()
         self.list_regions.setCurrentRow(row)
 
@@ -1067,10 +1146,7 @@ class MainWindow(QMainWindow):
         if self._orig_rgba is None or self._corr_rgba is None:
             return
         alpha = self.slider_opacity.value() / 100.0
-        blended = (
-            self._orig_rgba.astype(np.float32) * (1.0 - alpha)
-            + self._corr_rgba.astype(np.float32) * alpha
-        ).astype(np.uint8)
+        blended = cv2.addWeighted(self._orig_rgba, 1.0 - alpha, self._corr_rgba, alpha, 0.0)
         self.view_single.set_image(blended)
         self.view_single.set_zones(self._zones)
 
@@ -1097,6 +1173,11 @@ class MainWindow(QMainWindow):
         )
         if not out_path:
             return
+        if not Path(out_path).suffix:
+            out_path += ".kaiproof"
+        if Path(out_path).resolve() in {self._orig_path.resolve(), self._corr_path.resolve()}:
+            QMessageBox.critical(self, "Error al guardar", "Bloqueado: no se puede sobrescribir un archivo original.")
+            return
         try:
             orig_for_zip = self._orig_path
             corr_for_zip = self._corr_path
@@ -1118,6 +1199,8 @@ class MainWindow(QMainWindow):
                 zones=self._zones,
                 tolerance=self.spin_tol.value(),
                 diff_result=self._diff_result,
+                sources={"original": self._orig_meta.sha256, "corrected": self._corr_meta.sha256},
+                protected_paths=[p for p in (self._orig_path, self._corr_path) if p is not None],
             )
             QMessageBox.information(self, "Proyecto guardado", f"Guardado en:\n{out_path}")
         except Exception as exc:
@@ -1139,12 +1222,19 @@ class MainWindow(QMainWindow):
             p_orig.write_bytes(loaded.original_bytes)
             p_corr.write_bytes(loaded.corrected_bytes)
 
-            self._load_original_file(p_orig)
+            if not self._load_original_file(p_orig):
+                return
+            raw_src = loaded.manifest.get("source_sha256")
+            src = raw_src if isinstance(raw_src, dict) else {}
+            if isinstance(src.get("original"), str):
+                self._orig_meta.sha256 = src["original"]
             self._zones = list(loaded.zones)
             self._pending_region_states = dict(loaded.region_states)
             self.spin_tol.setValue(loaded.tolerance)
             self._refresh_zones_ui()
             self._load_corrected_file(p_corr)
+            if self._corr_meta is not None and isinstance(src.get("corrected"), str):
+                self._corr_meta.sha256 = src["corrected"]
         except (KaiproofArchiveError, PngValidationError, InsufficientMemoryError, FormatIOError) as exc:
             QMessageBox.critical(self, "Error al abrir .kaiproof", str(exc))
 
@@ -1156,6 +1246,8 @@ class MainWindow(QMainWindow):
         )
         if not out_path:
             return
+        if not Path(out_path).suffix:
+            out_path += ".html"
         try:
             html_file, png_file = export_report(
                 html_path=out_path,
@@ -1178,9 +1270,12 @@ class MainWindow(QMainWindow):
         if self._worker is not None:
             self._worker.cancel()
         for thread, worker in list(self._active_threads):
-            worker.cancel()
-            thread.quit()
-            thread.wait(1500)
+            try:
+                worker.cancel()
+                thread.quit()
+                thread.wait(1500)
+            except RuntimeError:
+                pass
         for td in self._temp_dirs:
             try:
                 td.cleanup()

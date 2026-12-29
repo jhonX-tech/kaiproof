@@ -14,6 +14,7 @@ import psutil
 from PIL import Image
 
 from core.models import (
+    APP_VERSION,
     MAX_MEGAPIXELS,
     RAM_BYTES_PER_PIXEL,
     RAM_RESERVE_BYTES,
@@ -103,7 +104,7 @@ def _parse_iccp(data: bytes) -> tuple[str, bytes]:
 
 
 def check_available_memory(pixel_count: int) -> None:
-    """Verifica que exista RAM disponible >= 40 bytes * píxeles + 1 GB de reserva."""
+    """Verifica que exista RAM disponible >= 50 bytes * píxeles + 1 GB de reserva."""
     required = RAM_BYTES_PER_PIXEL * pixel_count + RAM_RESERVE_BYTES
     available = psutil.virtual_memory().available
     if available < required:
@@ -201,13 +202,15 @@ def inspect_png(path: str | Path) -> PngMetadata:
                     )
                 if comp != 0 or flt != 0:
                     raise PngValidationError("Método de compresión o filtrado PNG inválido.")
+                if color_type not in (0, 2, 3, 4, 6):
+                    raise PngValidationError(f"Tipo de color PNG inválido: {color_type}.")
                 ihdr_parsed = True
                 continue
 
             if chunk_type == "acTL":
                 raise PngValidationError("APNG animado rechazado: KaiProof solo admite PNG estático.")
             if chunk_type == "cICP":
-                raise PngValidationError("Chunk cICP detectado: no soportado en KaiProof v0.1.")
+                raise PngValidationError(f"Chunk cICP detectado: no soportado en KaiProof v{APP_VERSION}.")
             if chunk_type == "IDAT":
                 saw_idat = True
             elif chunk_type == "iCCP":
@@ -359,7 +362,11 @@ def compare_metadata(orig: PngMetadata, corr: PngMetadata) -> MetadataComparison
                     f"Gamma (gAMA) discrepante: original={orig.gama}, corregida={corr.gama}."
                 )
                 differences.append(
-                    ("Gamma (gAMA)", str(orig.gama or "ausente"), str(corr.gama or "ausente"))
+                    (
+                        "Gamma (gAMA)",
+                        str(orig.gama) if orig.gama is not None else "ausente",
+                        str(corr.gama) if corr.gama is not None else "ausente",
+                    )
                 )
             if orig.chrm != corr.chrm:
                 inconclusive = True
@@ -380,12 +387,74 @@ def compare_metadata(orig: PngMetadata, corr: PngMetadata) -> MetadataComparison
     )
 
 
+def inject_png_metadata_chunks(png_bytes: bytes, source_png_path: Path) -> bytes:
+    """Copia chunks de color/orientación (iCCP, sRGB, gAMA, cHRM, eXIf) del PNG origen tras IHDR."""
+    preserve = {b"iCCP", b"sRGB", b"gAMA", b"cHRM", b"eXIf"}
+    if not png_bytes.startswith(PNG_SIGNATURE):
+        return png_bytes
+    try:
+        src_bytes = source_png_path.read_bytes()
+    except OSError:
+        return png_bytes
+    if not src_bytes.startswith(PNG_SIGNATURE):
+        return png_bytes
+
+    extra_chunks: list[bytes] = []
+    pos = 8
+    while pos + 12 <= len(src_bytes):
+        length = struct.unpack(">I", src_bytes[pos : pos + 4])[0]
+        ctype = src_bytes[pos + 4 : pos + 8]
+        end = pos + 12 + length
+        if end > len(src_bytes):
+            break
+        if ctype in preserve:
+            extra_chunks.append(src_bytes[pos:end])
+        if ctype == b"IEND":
+            break
+        pos = end
+
+    if not extra_chunks:
+        return png_bytes
+
+    # Insertar los chunks extra inmediatamente después del IHDR en png_bytes
+    ihdr_len = struct.unpack(">I", png_bytes[8:12])[0]
+    insert_at = 8 + 12 + ihdr_len
+    if insert_at > len(png_bytes):
+        return png_bytes
+
+    # Omitir duplicados que Pillow pudiera haber escrito ya (ej. iCCP/sRGB/gAMA/cHRM/eXIf)
+    out = bytearray(png_bytes[:insert_at])
+    for chunk in extra_chunks:
+        out.extend(chunk)
+    pos = insert_at
+    while pos + 12 <= len(png_bytes):
+        length = struct.unpack(">I", png_bytes[pos : pos + 4])[0]
+        ctype = png_bytes[pos + 4 : pos + 8]
+        end = pos + 12 + length
+        if end > len(png_bytes):
+            out.extend(png_bytes[pos:])
+            break
+        if ctype not in preserve:
+            out.extend(png_bytes[pos:end])
+        if ctype == b"IEND":
+            break
+        pos = end
+    return bytes(out)
+
+
 def load_png_rgba(
     path: str | Path,
     metadata: Optional[PngMetadata] = None,
     check_ram: bool = True,
 ) -> tuple[np.ndarray, PngMetadata]:
     """Valida, verifica RAM y decodifica un PNG de 8 bits a arreglo RGBA uint8 sin modificar el archivo."""
+    try:
+        return _decode_png(path, metadata, check_ram)
+    except (OSError, SyntaxError, zlib.error, Image.DecompressionBombError) as exc:
+        raise PngValidationError(f"No se pudo decodificar el PNG: {exc}") from exc
+
+
+def _decode_png(path, metadata, check_ram):
     p = Path(path)
     meta = metadata if metadata is not None else inspect_png(p)
 

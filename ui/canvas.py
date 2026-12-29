@@ -67,6 +67,10 @@ class ImageViewport(QGraphicsView):
             self.setDragMode(QGraphicsView.DragMode.NoDrag)
             self.setCursor(Qt.CursorShape.CrossCursor)
         else:
+            if self._rubber_band_item is not None:
+                self._scene.removeItem(self._rubber_band_item)
+                self._rubber_band_item = None
+            self._drag_start = None
             self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
             self.unsetCursor()
 

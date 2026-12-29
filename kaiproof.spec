@@ -44,6 +44,7 @@ exe = EXE(
     upx=False,
     console=False,
     icon='assets/kaiproof.ico',
+    version='version_info.txt',
 )
 coll = COLLECT(
     exe,

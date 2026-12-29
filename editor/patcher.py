@@ -50,11 +50,28 @@ def prepare_erased_background(
             else:
                 local_mask = np.full((y1c - y0c, x1c - x0c), 255, dtype=np.uint8)
 
-            full_mask = np.zeros((h, w), dtype=np.uint8)
-            full_mask[y0c:y1c, x0c:x1c] = local_mask
-            bgr = cv2.cvtColor(out[:, :, :3], cv2.COLOR_RGB2BGR)
-            inpainted = cv2.inpaint(bgr, full_mask, inpaintRadius=3, flags=cv2.INPAINT_TELEA)
-            out[y0c:y1c, x0c:x1c, :3] = cv2.cvtColor(inpainted, cv2.COLOR_BGR2RGB)[y0c:y1c, x0c:x1c]
+            # Recortar un ROI con margen en vez de procesar toda la imagen en cv2.inpaint
+            pad = 16
+            rx0 = max(0, x0c - pad)
+            ry0 = max(0, y0c - pad)
+            rx1 = min(w, x1c + pad)
+            ry1 = min(h, y1c + pad)
+            roi_mask = np.zeros((ry1 - ry0, rx1 - rx0), dtype=np.uint8)
+            oy0, oy1 = y0c - ry0, y1c - ry0
+            ox0, ox1 = x0c - rx0, x1c - rx0
+            roi_mask[oy0:oy1, ox0:ox1] = local_mask
+
+            roi_rgba = out[ry0:ry1, rx0:rx1]
+            bgr = cv2.cvtColor(roi_rgba[:, :, :3], cv2.COLOR_RGB2BGR)
+            inpainted = cv2.inpaint(bgr, roi_mask, inpaintRadius=3, flags=cv2.INPAINT_TELEA)
+            out[y0c:y1c, x0c:x1c, :3] = cv2.cvtColor(inpainted, cv2.COLOR_BGR2RGB)[oy0:oy1, ox0:ox1]
+
+            # Evitar silueta alfa fantasma cuando el fondo es transparente o semitransparente
+            if np.any(roi_rgba[:, :, 3] < 255):
+                inpainted_a = cv2.inpaint(
+                    roi_rgba[:, :, 3], roi_mask, inpaintRadius=3, flags=cv2.INPAINT_TELEA
+                )
+                out[y0c:y1c, x0c:x1c, 3] = inpainted_a[oy0:oy1, ox0:ox1]
     elif effective_bg is not None:
         out[y0c:y1c, x0c:x1c] = effective_bg
 

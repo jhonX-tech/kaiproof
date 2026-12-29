@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QTextBrowser, QVBoxLayout
 
+from core.models import APP_VERSION
 from editor.font_matcher import CALIBRATION_PATH
 from ui.i18n import tr
 from ui.theme import ORANGE_TEXT
@@ -41,7 +42,7 @@ class AboutDialog(QDialog):
         logo_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(logo_lbl)
 
-        title = QLabel("KaiProof v0.2.0")
+        title = QLabel(f"KaiProof v{APP_VERSION}")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet("font-size: 20px; font-weight: 800;")
         layout.addWidget(title)

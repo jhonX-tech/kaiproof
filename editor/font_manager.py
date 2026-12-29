@@ -44,7 +44,7 @@ def _windows_user_fonts_dir() -> Path:
     local_app = os.environ.get("LOCALAPPDATA", "")
     if local_app:
         return Path(local_app) / "Microsoft" / "Windows" / "Fonts"
-    return LOCAL_FONTS_DIR
+    return Path.home() / ".kaiproof" / "fonts"
 
 
 def invalidate_fonts_cache() -> None:
@@ -298,9 +298,6 @@ def install_google_font(family: str, weight: str = "700") -> FontEntry:
     user_dir.mkdir(parents=True, exist_ok=True)
     target_path = user_dir / f"{safe_name}{ext}"
     target_path.write_bytes(font_bytes)
-
-    LOCAL_FONTS_DIR.mkdir(parents=True, exist_ok=True)
-    (LOCAL_FONTS_DIR / f"{safe_name}{ext}").write_bytes(font_bytes)
 
     _register_windows_user_font(target_path, f"{fam_name or family} {style_name or clean_weight}")
     invalidate_fonts_cache()

@@ -21,8 +21,6 @@ from core.models import (
 from core.zones import (
     build_zone_mask,
     compute_authorized_percentage,
-    count_reclassified_pixels,
-    find_zones_without_changes,
 )
 
 
@@ -167,41 +165,72 @@ def compare_images(
     if _is_cancelled(cancel_event):
         return _cancelled_result(width, height, total_pixels, tolerance, authorized_pct)
 
-    # Cálculo exacto en int16 para evitar desbordamiento
-    abs_diff = np.abs(orig_rgba.astype(np.int16) - corr_rgba.astype(np.int16))
-    max_diff = abs_diff.max(axis=2)
+    if previous_zone_mask is not None and previous_zone_mask.shape != zone_mask.shape:
+        raise ValueError("Las máscaras deben tener las mismas dimensiones para comparar reclasificación.")
 
-    both_alpha_zero = (orig_rgba[:, :, 3] == 0) & (corr_rgba[:, :, 3] == 0)
-    invisible_rgb_diff_count = int(np.count_nonzero(both_alpha_zero & (max_diff > 0)))
-
-    valid_diff = (~both_alpha_zero) & (max_diff > 0)
-    exact_diff_count = int(np.count_nonzero(valid_diff))
-
-    if _is_cancelled(cancel_event):
-        return _cancelled_result(width, height, total_pixels, tolerance, authorized_pct)
-
-    gt_t = (~both_alpha_zero) & (max_diff > tolerance)
-    if tolerance > 0:
-        le_t = (~both_alpha_zero) & (max_diff >= 1) & (max_diff <= tolerance)
-    else:
-        le_t = np.zeros((height, width), dtype=bool)
-
+    # Cálculo por bandas horizontales para evitar arreglos int16 de varios GB en 80 MP
     category_map = np.zeros((height, width), dtype=np.uint8)
-    m_in_gt = gt_t & zone_mask
-    m_out_gt = gt_t & (~zone_mask)
-    m_out_le = le_t & (~zone_mask)
-    m_in_le = le_t & zone_mask
+    invisible_rgb_diff_count = 0
+    exact_diff_count = 0
+    in_gt_count = 0
+    out_gt_count = 0
+    out_le_count = 0
+    in_le_count = 0
+    reclassified_pixels = 0
+    zone_has_diff = [False] * len(zones)
 
-    category_map[m_in_gt] = PixelCategory.IN_ZONE_GT_T
-    category_map[m_out_gt] = PixelCategory.OUT_ZONE_GT_T
-    category_map[m_out_le] = PixelCategory.OUT_ZONE_LE_T
-    category_map[m_in_le] = PixelCategory.IN_ZONE_LE_T
+    strip_h = 512
+    for y0 in range(0, height, strip_h):
+        if _is_cancelled(cancel_event):
+            return _cancelled_result(width, height, total_pixels, tolerance, authorized_pct)
+        y1 = min(height, y0 + strip_h)
+        o_s = orig_rgba[y0:y1]
+        c_s = corr_rgba[y0:y1]
+        z_s = zone_mask[y0:y1]
+
+        max_diff = np.abs(o_s.astype(np.int16) - c_s.astype(np.int16)).max(axis=2)
+        both_alpha_zero = (o_s[:, :, 3] == 0) & (c_s[:, :, 3] == 0)
+        invisible_rgb_diff_count += int(np.count_nonzero(both_alpha_zero & (max_diff > 0)))
+
+        valid_s = (~both_alpha_zero) & (max_diff > 0)
+        exact_diff_count += int(np.count_nonzero(valid_s))
+
+        for idx, z in enumerate(zones):
+            if zone_has_diff[idx]:
+                continue
+            ov0 = max(y0, z.y0)
+            ov1 = min(y1, z.y1)
+            if ov0 < ov1 and np.any(valid_s[ov0 - y0 : ov1 - y0, z.x0 : z.x1]):
+                zone_has_diff[idx] = True
+
+        if previous_zone_mask is not None:
+            reclassified_pixels += int(
+                np.count_nonzero(valid_s & (previous_zone_mask[y0:y1] ^ z_s))
+            )
+
+        gt_t = (~both_alpha_zero) & (max_diff > tolerance)
+        m_in_gt = gt_t & z_s
+        m_out_gt = gt_t & (~z_s)
+        cat_s = category_map[y0:y1]
+        cat_s[m_in_gt] = PixelCategory.IN_ZONE_GT_T
+        cat_s[m_out_gt] = PixelCategory.OUT_ZONE_GT_T
+        in_gt_count += int(np.count_nonzero(m_in_gt))
+        out_gt_count += int(np.count_nonzero(m_out_gt))
+
+        if tolerance > 0:
+            le_t = valid_s & (max_diff <= tolerance)
+            m_out_le = le_t & (~z_s)
+            m_in_le = le_t & z_s
+            cat_s[m_out_le] = PixelCategory.OUT_ZONE_LE_T
+            cat_s[m_in_le] = PixelCategory.IN_ZONE_LE_T
+            out_le_count += int(np.count_nonzero(m_out_le))
+            in_le_count += int(np.count_nonzero(m_in_le))
 
     category_counts = {
-        PixelCategory.IN_ZONE_GT_T: int(np.count_nonzero(m_in_gt)),
-        PixelCategory.OUT_ZONE_GT_T: int(np.count_nonzero(m_out_gt)),
-        PixelCategory.OUT_ZONE_LE_T: int(np.count_nonzero(m_out_le)),
-        PixelCategory.IN_ZONE_LE_T: int(np.count_nonzero(m_in_le)),
+        PixelCategory.IN_ZONE_GT_T: in_gt_count,
+        PixelCategory.OUT_ZONE_GT_T: out_gt_count,
+        PixelCategory.OUT_ZONE_LE_T: out_le_count,
+        PixelCategory.IN_ZONE_LE_T: in_le_count,
     }
 
     if _is_cancelled(cancel_event):
@@ -209,17 +238,18 @@ def compare_images(
 
     # Agrupación por categoría (conectividad 8)
     regions: list[DiffRegion] = []
-    category_masks = [
-        (PixelCategory.OUT_ZONE_GT_T, m_out_gt),
-        (PixelCategory.OUT_ZONE_LE_T, m_out_le),
-        (PixelCategory.IN_ZONE_GT_T, m_in_gt),
-        (PixelCategory.IN_ZONE_LE_T, m_in_le),
-    ]
-    for cat, mask in category_masks:
+    for cat in (
+        PixelCategory.OUT_ZONE_GT_T,
+        PixelCategory.OUT_ZONE_LE_T,
+        PixelCategory.IN_ZONE_GT_T,
+        PixelCategory.IN_ZONE_LE_T,
+    ):
         if _is_cancelled(cancel_event):
             return _cancelled_result(width, height, total_pixels, tolerance, authorized_pct)
+        if category_counts[cat] == 0:
+            continue
         cat_regions = _group_category_regions(
-            mask.astype(np.uint8),
+            (category_map == cat).astype(np.uint8),
             category=cat,
             start_id=len(regions) + 1,
             cancel_event=cancel_event,
@@ -243,7 +273,7 @@ def compare_images(
             f"Las zonas autorizadas cubren el {authorized_pct:.2f} % de la imagen (> 50 %)."
         )
 
-    zones_without_changes = find_zones_without_changes(zones, valid_diff)
+    zones_without_changes = [idx for idx, has_d in enumerate(zone_has_diff) if not has_d]
     if zones_without_changes:
         indices_str = ", ".join(f"#{i + 1}" for i in zones_without_changes)
         warnings.append(f"Zonas autorizadas sin cambios detectados: {indices_str}.")
@@ -253,13 +283,10 @@ def compare_images(
             f"{invisible_rgb_diff_count} píxeles con RGB distinto pero alfa 0 en ambas imágenes (no afecta el estado)."
         )
 
-    reclassified_pixels = 0
-    if previous_zone_mask is not None:
-        reclassified_pixels = count_reclassified_pixels(valid_diff, previous_zone_mask, zone_mask)
-        if reclassified_pixels > 0:
-            warnings.append(
-                f"Se reclasificaron {reclassified_pixels} píxeles con diferencia tras editar las zonas."
-            )
+    if reclassified_pixels > 0:
+        warnings.append(
+            f"Se reclasificaron {reclassified_pixels} píxeles con diferencia tras editar las zonas."
+        )
 
     status = determine_audit_status(
         metadata_inconclusive=meta_inconclusive,

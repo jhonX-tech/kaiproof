@@ -1,12 +1,12 @@
 <p align="center"><img src="assets/kaiproof_logo.png" alt="KaiProof" width="112"></p>
 
-<h1 align="center">KaiProof v0.2.0</h1>
+<h1 align="center">KaiProof v0.2.1</h1>
 
 [Español](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
 **画像内の文字を編集し、変更箇所をピクセル単位で確認できます。**
 
-[**Windows x64 版をダウンロード**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.0/KaiProof-v0.2.0-windows-x64.zip.sha256) · [Release v0.2.0](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.0)
+[**Windows x64 版をダウンロード**](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.1/KaiProof-v0.2.1-windows-x64.zip) · [SHA-256](https://github.com/jhonX-tech/kaiproof/releases/download/v0.2.1/KaiProof-v0.2.1-windows-x64.zip.sha256) · [Release v0.2.1](https://github.com/jhonX-tech/kaiproof/releases/tag/v0.2.1)
 
 [![40 秒のデモをダウンロード（MP4）](docs/media/audit-ja.png)](https://raw.githubusercontent.com/jhonX-tech/kaiproof/main/docs/media/KaiProof-40s-ja.mp4)
 
@@ -40,7 +40,7 @@ PNG、JPEG、PDF、PSD、PDF 互換の AI ファイルを開けます。PDF、PS
 
 画像の比較と文字認識はオフラインで動作します。Google Fonts の検索とインストールにはインターネット接続が必要です。作業内容は `.kaiproof` 形式で保存でき、差分マップ付きの HTML レポートも出力できます。
 
-v0.2.0 では、スキャン後の一部のボタンやメッセージがスペイン語で表示されます。8,000 万画素のテストではメモリ使用量が 4.49 GiB に達し、目標の 4 GB を超えました。
+v0.2.1 では英語・日本語の OCR ボタン表示を修正し、帯状処理によりメモリピークを低減しました。一部の内部メッセージはスペイン語で表示されます。詳細は [CHANGELOG.md](CHANGELOG.md) を参照してください。
 
 ## ソースコードから実行
 

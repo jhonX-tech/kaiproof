@@ -8,6 +8,9 @@ from typing import Optional
 
 import numpy as np
 
+# Versión única de la aplicación
+APP_VERSION: str = "0.2.1"
+
 # Límites de entrada y memoria (ajustados tras medir P18: 1.41 GiB y P19: 4.49 GiB pico)
 MAX_MEGAPIXELS: int = 80_000_000
 RAM_BYTES_PER_PIXEL: int = 50
